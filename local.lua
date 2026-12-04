@@ -1,4 +1,3 @@
-
 local CFG = {
   hookChat     = true,
   syncPing     = true,
@@ -101,9 +100,8 @@ local CFG = {
     texture = "Icon",          -- avatar texture name, or "" for built-in
     speakTexture = "Speak",    -- shown while words are spawning; "" built-in, false = none
     size = 10, width = nil, height = nil,
-    -- setLight(15,15) removes world shading, but it cannot brighten dark
-    -- pixels in the avatar texture. >1 scales icon RGB once at load time.
-    brightness = 3.0,
+    brightness = 1.0, -- If your Figura version lacks it, try "EMISSIVE_SOLID" or "TRANSLUCENT".
+    renderType = "EMISSIVE",
     pos = "left", spacing = 5,
     animate = true, delay = 0,
   },
@@ -419,8 +417,11 @@ end
 local function newSprite(b, name, ic, x, y, z)
   local sp = b.part:newSprite(name)
   sp:setTexture(ic.tex, ic.tw, ic.th):setSize(ic.w, ic.h):setPos(x, y, z)
-    :setColor(vec(1, 1, 1, 1)):setRenderType("TRANSLUCENT")
-  if CFG.fullBright then sp:setLight(15, 15) end
+    :setColor(vec(1, 1, 1, 1))
+  if not pcall(function() sp:setRenderType(CFG.image.renderType or "EMISSIVE") end) then
+    pcall(function() sp:setRenderType("TRANSLUCENT") end)
+  end
+  sp:setLight(15, 15) -- always full light for the icon, regardless of fullBright
   sp:setVisible(false)
   return sp
 end
