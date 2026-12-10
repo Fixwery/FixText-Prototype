@@ -55,7 +55,7 @@ local CFG = {
   silent = {
     prefix       = "~",
     command      = "/bubble",
-    alwaysSilent = true,
+    alwaysSilent = false,
     toggleKey    = "key.keyboard.right.alt",
     notify       = true,
   },
