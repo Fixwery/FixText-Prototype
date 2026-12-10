@@ -1,18 +1,49 @@
+
+--   ██████                        ██████
+--   ██████                        ██████
+--   ██████                        ██████
+--         ██████            ██████
+--         ██████            ██████        fixwery
+--         ██████            ██████          and
+--         ██████████████████         'good coding skills'
+--         ██████████████████        (yall know what it means)
+--         ██████████████████
+
+-- FixText
+-- Just a regular localchat for a figura avatar but made for a deafult perms
+--
+-- Installation:
+--   1. Place this file in your Figura avatar folder.
+--   2. Require it from your main script if needed: `require("local")`
+--   3. Adjust the CFG table below to fit your avatar.
+--
+-- Usage:
+--   - Messages you send in chat are shown as bubbles automatically (see hookChat).
+--   - Use /bubble <text> to show a bubble without sending chat (configurable).
+--   - Prefix a message with "~" to show a silent bubble (configurable).
+--
+-- API:
+--   ChatBubble.say(text, opts)          -- Show a bubble manually
+--   ChatBubble.clear()                  -- Remove all bubbles
+--   ChatBubble.setSilent(true/false)    -- Toggle silent mode
+--   ChatBubble.setIcon(name|false)      -- Set/disable icon texture
+--   ChatBubble.setSpeakIcon(name|false) -- Set/disable speaking icon texture
+
 local CFG = {
   hookChat     = true,
   syncPing     = true,
-  maxBubbles   = 1,
+  maxBubbles   = 2,
   maxWords     = 40,
   maxChars     = 200,
-  -- per-tier ceilings (further clamped by the viewer's real permissions)
-  -- merge = a message with MORE words than this turns into one billboard
+  -- Per-tier limits (clamped by viewer permissions)
+  -- merge: word count above which a message collapses into one billboard
   tierLimits   = {
     [1] = { chars = 48,  words = 10, bubbles = 1, merge = 4  }, -- DEFAULT / LOW
     [2] = { chars = 96,  words = 20, bubbles = 3, merge = 8  }, -- NORMAL
     [3] = { chars = 160, words = 32, bubbles = 3, merge = 14 }, -- HIGH / MAX
   },
   maxWidth     = 110,
-  lineHeight   = 9,      -- keep 9 (vanilla font) so merged text lines up with the words
+  lineHeight   = 9,      -- Keep at 9 for vanilla font alignment
   padding      = { x = 6, y = 4 },
   scale        = 0.45,
   offset       = vec(0, 2.45, 0),
@@ -39,30 +70,63 @@ local CFG = {
   background = { enabled = false, color = vec(0, 0, 0, 0.35) },
 
   text = {
-    bold = false, italic = false, underlined = false,
+    bold = false, italic = true, underlined = false,
     strikethrough = false, obfuscated = false,
     font = nil, shadow = false,
     outline = true, outlineColor = "#2d2b2d",
   },
 
-  -- wobble applied to every WORD (and the icon) when it spawns
+  -- Per-word spawn animation
   appear = {
     speed = 16, wobble = 34, wobble2 = 61, burst = 100,
     stretch = 2.2, overshoot = 1.1, bounce = 2.5,
     settle = 0.5,
+    rise = 2.5,        -- Initial upward offset (0 = off)
+    riseSpeed = 14,
+    fadeIn = 0.12,     -- Word fade-in duration in seconds (0 = off)
+    punct = { ["!"] = 0.8, ["?"] = 0.4 },  -- Extra spawn energy by punctuation
   },
-  idle = { amplitude = 1.4, speed = 2.4 },   -- whole-bubble bob
+  -- Bubble intro animation
+  intro = { enabled = true, time = 0.32, from = 0.15, overshoot = 1.6 },
+  idle = {
+    amplitude = 1.4, speed = 2.4,        -- vertical bob
+    -- Side-to-side sway
+    sway = {
+      enabled = true,
+      x    = 2.5,    -- Horizontal drift
+      roll = 4,      -- Roll angle (degrees)
+      yaw  = 6,      -- Yaw angle (degrees)
+      speed = 1.5,   -- Sway speed (radians/sec)
+      typingGain = 0.35,  -- Sway strength while typing (1 = full)
+    },
+  },
+  -- Per-word idle motion (newest message only; older messages ease to rest).
+  -- Merged billboards float as a single block.
+  textIdle = { enabled = true, x = 0.45, y = 0.65, rot = 3.0, speed = 1.7, blockScale = 0.6 },
   fade = { time = 0.6, squash = 0.88, widen = 0.38, wobble = 0.09, opacity = true },
-  hold = { base = 2.4, perChar = 0.045 },
+  hold = { base = 3.4, perChar = 0.045 },
 
-  -- flash when a long message collapses into one billboard
-  merge = { flashTime = 0.18, punch = 0.15 },
+  -- Merge animation for long messages
 
-  perf = { auto = true, forceTier = 0, budgetUse = 0.65, skipUpdates = true },
+  merge = { time = 0.45, punch = 0.05, flashTime = 0.18, flashPunch = 0.15 },
+
+  perf = {
+    auto = true, forceTier = 0, budgetUse = 0.65, skipUpdates = true,
+    -- Merged/long messages use "lite" mode to reduce render cost:
+    -- disables gradient wave, per-word drift, text outline, and word-zoom kicks.
+    -- Icon outline/shadow are baked into the texture.
+
+    -- Per tier: { LOW, NORMAL, HIGH }
+    liteWords    = { 4, 8, 14 },
+    liteCharFrac = 0.8,  -- ...or when the text fills this share of the tier cap
+    -- Prevent long messages from stacking
+
+    longSolo     = true,
+  },
 
   typing = {
-    wordDelay = 0.10,    -- seconds between words
-    perChar   = 0.012,   -- extra delay per letter of the previous word
+    wordDelay = 0.10,    -- Seconds between words
+    perChar   = 0.012,   -- Extra delay per character
     pauses = {
       [","] = 0.14, ["."] = 0.30, ["!"] = 0.30, ["?"] = 0.30,
       [";"] = 0.20, [":"] = 0.20, ["-"] = 0.10, ["…"] = 0.35,
@@ -70,45 +134,73 @@ local CFG = {
   },
 
   textColor = "#ffffff",
-  -- gradient is spread ACROSS the words (first word = first colour)
-  gradient = { enabled = true, colors = { "#ffffff", "#3e3e3e" } },
-
-  -- per-word options: color, rainbow, scale, shake/wave (stronger spawn wobble),
-  -- bold / italic / underlined / strikethrough / obfuscated, font
-  words = {
-    hello = { color = "#ff3b3b", shake = 0.8 },
-    hi    = { color = "#ff3b3b", shake = 0.8 },
-    wow   = { rainbow = true, wave = 1.2 },
-    love  = { color = "#ff7ac8", wave = 1.0 },
-    help  = { color = "#ffd43b", shake = 1.4 },
-    cool  = { color = "#4dd2ff", wave = 0.8 },
+  -- Gradient across message words
+  gradient = {
+    enabled = true, colors = { "#ffffff", "#a8d8ff" },
+    steps = 32,           -- Palette resolution
+    wave = {
+      enabled = true,
+      speed = 0.2,        -- Wave cycles per second
+      length = 0.8,       -- Wave cycles across the message
+      latestOnly = true,  -- Animate only the newest message
+      fps = { 8, 12, 20 },        -- Max updates per second per word
+      perTick = { 4, 8, 16 },     -- Words recolored per tick
+      budgetUse = 0.4,            -- Tick instruction budget share
+      maxDistance = 24,           -- Disable wave updates beyond this distance
+    },
   },
+
+  -- Per-word style overrides (key is lowercase word without punctuation).
+  -- Supported fields: color, rainbow, scale, shake, wave, bold, italic,
+  -- underlined, strikethrough, obfuscated, font.
+  -- Example:
+  -- words = {
+  --   hello = { color = "#ff3b3b", shake = 0.8 },
+  --   wow   = { rainbow = true, wave = 1.2 },
+  -- },
+  words = {},
 
   sound = {
     enabled = true,
-    mode    = "all",   -- "single" | "alternate" | "random" | "all"
-    everyN  = 1,       -- play on every Nth WORD
-    volume  = 0.25,
+    mode    = "random",   -- "single" | "alternate" | "random" | "all"
+    everyN  = 1,          -- Play every Nth word
+    volume  = 0.4,
     voices = {
-      { id = "minecraft:entity.skeleton.hurt",    pitch = { 0.9, 1.1 } },
-      { id = "minecraft:entity.skeleton.ambient", pitch = { 1.3, 1.6 } },
+      { id = "minecraft:block.note_block.hat",  pitch = { 1.3, 1.7 } },
+      { id = "minecraft:block.note_block.bell", pitch = { 1.6, 2.0 } },
+      { id = "minecraft:entity.item.pickup",    pitch = { 1.1, 1.5 } },
     },
   },
 
   image = {
     enabled = false,
-    texture = "Icon",          -- avatar texture name, or "" for built-in
-    speakTexture = "Speak",    -- shown while words are spawning; "" built-in, false = none
+    texture = false,           -- Avatar texture name, or false to disable
+    speakTexture = false,      -- Texture while typing; "" for built-in, false to disable
     size = 10, width = nil, height = nil,
-    brightness = 1.0, -- If your Figura version lacks it, try "EMISSIVE_SOLID" or "TRANSLUCENT".
+    brightness = 1.0,
     renderType = "EMISSIVE",
     pos = "left", spacing = 5,
     animate = true, delay = 0,
+
+    -- Outline/shadow are baked into the icon texture for performance.
+
+    outline = { enabled = true, color = "#2d2b2d", thickness = 1.0, sides = 8,
+                opacity = 1 },
+
+    shadow  = { enabled = false, color = "#000000", opacity = 0.45,
+                offset = { 1.0, -1.0 } },
+
+    -- Icon bounce when a word appears
+    wordZoom = { enabled = true, kick = 5.5, stiffness = 260, damping = 13,
+                 hop = 6, jelly = 0.5 },
+    -- Subtle breathing while speaking icon is active
+    talk = { enabled = true, amount = 0.035, speed = 15 },
   },
 
   follow = {
     enabled = false,
-    part    = function() return models.model.Head end,
+    -- Return the model part the bubble should follow (adjust to your avatar).
+    part    = function() return models.model.root.Head end,
     offset  = vec(0, 0.7, 0),
     speed   = 8,
   },
@@ -120,8 +212,11 @@ local CFG = {
 ChatBubble = { config = CFG, silentMode = CFG.silent.alwaysSilent }
 
 local floor, ceil, sin, cos, exp, max, min = math.floor, math.ceil, math.sin, math.cos, math.exp, math.max, math.min
+local abs, pi = math.abs, math.pi
+local TAU = pi * 2
 local CHAR = "[%z\1-\127\194-\244][\128-\191]*"
 local EMPTY = {}
+local function hexVec(h) return vectors.hexToRGB(h) end
 
 local root     = models:newPart("ChatBubbleRoot", "World")
 local pixel    = textures:newTexture("chatbubble_px", 1, 1):setPixel(0, 0, vec(1, 1, 1, 1)):update()
@@ -153,6 +248,11 @@ end
 TIER = max(1, min(3, TIER))
 
 local HAS_INSTR = pcall(function() return avatar:getCurrentInstructions() end)
+local TICK_LIMIT = 0
+pcall(function() TICK_LIMIT = avatar:getMaxTickCount() or 0 end)
+local function tickOver(frac)
+  return HAS_INSTR and TICK_LIMIT > 0 and avatar:getCurrentInstructions() > TICK_LIMIT * frac
+end
 local renderBudget = maxRender > 0 and maxRender * CFG.perf.budgetUse or math.huge
 local function hot() return HAS_INSTR and avatar:getCurrentInstructions() > renderBudget end
 
@@ -239,8 +339,8 @@ local function builtInIcon(speaking)
   return builtins[key]
 end
 
--- Brighten a CUSTOM icon texture once and cache it. The built-in icon is
--- already white, so only real avatar textures are touched here.
+-- Brighten a custom icon texture once and cache it.
+
 local function brightIconTexture(tex, factor)
   if not tex or not factor or factor <= 1 then return tex end
   local okName, name = pcall(function() return tex:getName() end)
@@ -265,9 +365,142 @@ local function brightIconTexture(tex, factor)
   return tex
 end
 
+-- Bake icon outline and shadow into a single texture.
+-- Baking is spread across ticks to avoid spikes on low permissions.
+local decoCache, decoJobs, decoIdx = {}, {}, 0
+local DECO_PX = ({ 12, 64, 256 })[TIER] or 12     -- canvas pixels baked per tick
+
+local function decoSig()
+  local I = CFG.image
+  local O, Sh = I.outline, I.shadow
+  local t = {}
+  if Sh and Sh.enabled then
+    local off = Sh.offset or EMPTY
+    t[#t + 1] = "s" .. tostring(Sh.color) .. tostring(Sh.opacity) .. tostring(off[1]) .. tostring(off[2])
+  end
+  if O and O.enabled then
+    t[#t + 1] = "o" .. tostring(O.color) .. tostring(O.thickness) .. tostring(O.sides) .. tostring(O.opacity)
+  end
+  return table.concat(t, ";")
+end
+
+-- kx / ky = bubble units per texture pixel
+local function decoParams(kx, ky)
+  local I = CFG.image
+  local O, Sh = I.outline, I.shadow
+  local useO, useS = O and O.enabled, Sh and Sh.enabled
+  if not useO and not useS then return nil end
+  local p = { useO = useO and true or false, useS = useS and true or false }
+  local pl, pr, pt, pb = 0, 0, 0, 0
+  if p.useS then
+    local off = Sh.offset or { 1, -1 }
+    p.sx = floor((off[1] or 1) / kx + 0.5)
+    p.sy = floor(-(off[2] or -1) / ky + 0.5)       -- screen pixels, + = down
+    if p.sx == 0 and p.sy == 0 then p.sx, p.sy = 1, 1 end
+    p.sc, p.sa = hexVec(Sh.color or "#000000"), Sh.opacity or 0.5
+    pl, pr = max(0, -p.sx), max(0, p.sx)
+    pt, pb = max(0, -p.sy), max(0, p.sy)
+  end
+  if p.useO then
+    local th = O.thickness or 1
+    local rx, ry = max(1, floor(th / kx + 0.5)), max(1, floor(th / ky + 0.5))
+    local sides = max(4, floor(O.sides or 8))
+    if TIER == 1 then sides = 4 end
+    local ring = {}
+    for i = 0, sides - 1 do
+      local a = i * TAU / sides
+      ring[#ring + 1] = { floor(cos(a) * rx + 0.5), floor(sin(a) * ry + 0.5) }
+    end
+    p.ring = ring
+    p.oc, p.oa = hexVec(O.color or "#2d2b2d"), O.opacity or 1
+    pl, pr, pt, pb = max(pl, rx), max(pr, rx), max(pt, ry), max(pb, ry)
+  end
+  p.pl, p.pr, p.pt, p.pb = pl, pr, pt, pb
+  return p
+end
+
+local function sample(d, x, y)
+  if x < 0 or y < 0 or x >= d.tw or y >= d.th then return nil end
+  local k = y * d.tw + x
+  local c = d.mem[k]
+  if c == nil then c = d.src:getPixel(x, y) or false; d.mem[k] = c end
+  return c or nil
+end
+
+local function over(tr, tg, tb, ta, br, bg, bb, ba)
+  local k = ba * (1 - ta)
+  local oa = ta + k
+  if oa <= 0 then return 0, 0, 0, 0 end
+  return (tr * ta + br * k) / oa, (tg * ta + bg * k) / oa, (tb * ta + bb * k) / oa, oa
+end
+
+-- final pixel = icon over outline over shadow
+local function bakePixel(d, cx, cy)
+  local p = d.p
+  local x, y = cx - p.pl, cy - p.pt
+  local c = sample(d, x, y)
+  local ia = c and c.w or 0
+  if ia >= 0.999 then d.out:setPixel(cx, cy, c); return end
+  local r, g, b, a = 0, 0, 0, 0
+  if p.useS then
+    local sp = sample(d, x - p.sx, y - p.sy)
+    if sp and sp.w > 0 then r, g, b, a = p.sc.x, p.sc.y, p.sc.z, sp.w * p.sa end
+  end
+  if p.useO then
+    local m, ring = 0, p.ring
+    for i = 1, #ring do
+      local o = ring[i]
+      local sp = sample(d, x + o[1], y + o[2])
+      if sp and sp.w > m then m = sp.w end
+    end
+    if m > 0 then r, g, b, a = over(p.oc.x, p.oc.y, p.oc.z, m * p.oa, r, g, b, a) end
+  end
+  if ia > 0 then r, g, b, a = over(c.x, c.y, c.z, ia, r, g, b, a) end
+  -- Initialize every pixel to avoid artifacts on some renderers.
+
+  d.out:setPixel(cx, cy, vec(r, g, b, a))
+end
+
+local function decoFor(tex, tw, th, kx, ky)
+  local p = decoParams(kx, ky)
+  if not p then return nil end
+  local okN, name = pcall(function() return tex:getName() end)
+  local key = table.concat({ okN and tostring(name) or "tex", tw, th, kx, ky, decoSig(), TIER }, "|")
+  local d = decoCache[key]
+  if d then return d end
+  d = { p = p, src = tex, tw = tw, th = th, W = tw + p.pl + p.pr, H = th + p.pt + p.pb,
+        n = 0, mem = {}, ready = false, failed = false }
+  local ok, out = pcall(function()
+    decoIdx = decoIdx + 1
+    return textures:newTexture("chatbubble_deco_" .. decoIdx, d.W, d.H)
+  end)
+  if ok and out then d.out = out; decoJobs[#decoJobs + 1] = d else d.failed = true end
+  decoCache[key] = d
+  return d
+end
+
+events.TICK:register(function()
+  local d = decoJobs[1]
+  if not d or tickOver(0.35) then return end
+  local W, total = d.W, d.W * d.H
+  local ok = pcall(function()
+    local n = 0
+    while d.n < total and n < DECO_PX do
+      if n > 0 and n % 4 == 0 and tickOver(0.35) then break end
+      local i = d.n
+      bakePixel(d, i % W, floor(i / W))
+      d.n, n = i + 1, n + 1
+    end
+    if d.n >= total then d.out:update(); d.ready = true; d.mem = nil end
+  end)
+  if not ok then d.failed = true end
+  if d.ready or d.failed then table.remove(decoJobs, 1) end
+end)
+
 local function resolveIcon(name, sizeOpt, widthOpt, heightOpt, speaking)
   local ck = table.concat({ tostring(name), tostring(speaking), tostring(sizeOpt),
-                            tostring(widthOpt), tostring(heightOpt), tostring(CFG.image.brightness) }, "|")
+                            tostring(widthOpt), tostring(heightOpt), tostring(CFG.image.brightness),
+                            decoSig() }, "|")
   if iconCache[ck] then return iconCache[ck] end
   local custom = findTexture(name)
   local tex = custom or builtInIcon(speaking)
@@ -288,15 +521,37 @@ local function resolveIcon(name, sizeOpt, widthOpt, heightOpt, speaking)
     if w and w > 0 then iw, ih = w, w * th / tw
     elseif h and h > 0 then iw, ih = h * tw / th, h end
   end
-  local r = { tex = tex, tw = tw, th = th, w = iw, h = ih }
+  -- sw/sh = size of the drawn sprite, pl/pt = padding left/top (baked decor)
+  local r = { tex = tex, tw = tw, th = th, w = iw, h = ih, sw = iw, sh = ih, pl = 0, pt = 0 }
+  local kx, ky = iw / tw, ih / th
+  local dc = decoFor(tex, tw, th, kx, ky)
+  if dc then
+    if dc.ready then
+      r = { tex = dc.out, tw = dc.W, th = dc.H, w = iw, h = ih,
+            sw = dc.W * kx, sh = dc.H * ky, pl = dc.p.pl * kx, pt = dc.p.pt * ky }
+    elseif not dc.failed then
+      return r   -- still baking: plain icon for now (not cached, retried next time)
+    end
+  end
   iconCache[ck] = r
   return r
+end
+
+-- Pre-bake configured icons
+do
+  local I = CFG.image
+  if I.enabled then
+    pcall(resolveIcon, I.texture, I.size, I.width, I.height)
+    local sn = I.speakTexture
+    if sn ~= nil and sn ~= false then
+      pcall(resolveIcon, type(sn) == "string" and sn or "", I.size, I.width, I.height, true)
+    end
+  end
 end
 
 ------------------------------------------------------------------
 -- COLOURS / STYLE
 ------------------------------------------------------------------
-local function hexVec(h) return vectors.hexToRGB(h) end
 local gradVecs = {}
 for i, c in ipairs(CFG.gradient.colors) do gradVecs[i] = hexVec(c) end
 local baseColor = hexVec(CFG.textColor)
@@ -313,6 +568,65 @@ local function gradientHex(t)
   return "#" .. vectors.rgbToHex(col)
 end
 
+-- Gradient lookup tables
+-- Precompute per-word gradient data; wave updates use integer lookups.
+
+local WV = CFG.gradient.wave
+local GSTEPS = max(2, floor(CFG.gradient.steps or 32))
+local PSTEPS = 96                        -- wave phase resolution
+local gradLUT = {}
+for i = 0, GSTEPS do gradLUT[i] = gradientHex(i / GSTEPS) end
+local palIdx = {}                        -- phase step -> palette index
+for k = 0, PSTEPS - 1 do
+  palIdx[k] = floor(clamp01(0.5 + 0.5 * sin(TAU * k / PSTEPS)) * GSTEPS + 0.5)
+end
+local function tierValue(v, fallback)
+  if type(v) == "table" then return v[TIER] or v[#v] or fallback end
+  return v or fallback
+end
+local GFPS    = tierValue(WV.fps, 12)
+local GBUDGET = tierValue(WV.perTick, 8)   -- WORDS recoloured per tick
+local GINT    = 1 / max(GFPS, 1)
+local GMAXD2  = (WV.maxDistance or 24) ^ 2
+local gStep   = 0 -- integer wave phase, refreshed every frame and every tick
+
+local JESC = { ['"'] = '\\"', ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
+local function jsonStr(str) return (str:gsub('[%c"\\]', function(c) return JESC[c] or "" end)) end
+local STYLE_KEYS = { "bold", "italic", "underlined", "strikethrough", "obfuscated" }
+
+-- Precompute static word data
+local function prepWord(w)
+  if w.esc then return end
+  local N1 = max(w.N - 1, 1)
+  local pp = (w.g0 + (w.len - 1) * 0.5) / N1          -- word centre, 0..1
+  w.off  = floor(pp * WV.length * PSTEPS + 0.5)
+  w.sidx = floor(clamp01(pp) * GSTEPS + 0.5)
+  w.esc  = jsonStr(w.raw)
+  local st, t = w.st, {}
+  for _, key in ipairs(STYLE_KEYS) do
+    if st[key] ~= nil then t[#t + 1] = ',"' .. key .. '":' .. tostring(st[key]) end
+  end
+  if st.font then t[#t + 1] = ',"font":"' .. jsonStr(tostring(st.font)) .. '"' end
+  w.sty = table.concat(t)
+end
+
+-- Palette index for current wave step
+local function wordIdx(w)
+  if WV.enabled then return palIdx[(w.off - gStep) % PSTEPS] end
+  return w.sidx
+end
+
+local function wordPiece(w, idx)
+  return '{"text":"' .. w.esc .. '","color":"' .. gradLUT[idx] .. '"' .. w.sty .. "}"
+end
+
+local function gradWordJson(w)
+  prepWord(w)
+  local idx = wordIdx(w)
+  w.cidx = idx
+  return wordPiece(w, idx)
+end
+
 local function pick(a, b, c)
   if a ~= nil then return a end
   if b ~= nil then return b end
@@ -327,7 +641,7 @@ local function styled(text, color, st)
   }
 end
 
--- JSON for one word (static; rainbow = one coloured component per letter)
+-- JSON for one word (rainbow = one color per character)
 local function wordJson(w, white)
   if white then return styled(w.raw, "#ffffff", w.st) end
   if w.rainbow then
@@ -341,20 +655,33 @@ local function wordJson(w, white)
   return styled(w.raw, w.color, w.st)
 end
 
--- JSON for the WHOLE message (used for the merged billboard)
+-- JSON for the full message (merged billboard)
 local function mergedJson(b, white)
-  local arr = { "" }
+  local parts, n = { '""' }, 1
   for li, line in ipairs(b.lines) do
     for k, w in ipairs(line.words) do
-      local prefix = (k == 1 and li > 1) and "\n" or (k > 1 and " " or "")
-      if prefix ~= "" then arr[#arr + 1] = { text = prefix } end
-      arr[#arr + 1] = wordJson(w, white)
+      local prefix = (k == 1 and li > 1) and "\\n" or (k > 1 and " " or "")
+      if prefix ~= "" then n = n + 1; parts[n] = '{"text":"' .. prefix .. '"}' end
+      if w.grad and not white then
+        prepWord(w)
+        local idx = wordIdx(w)
+        w.cidx = idx
+        n = n + 1; parts[n] = wordPiece(w, idx)
+      else
+        local js
+        if white then js = toJson(wordJson(w, true))
+        else
+          js = w.sj
+          if not js then js = toJson(wordJson(w, false)); w.sj = js end
+        end
+        n = n + 1; parts[n] = js
+      end
     end
   end
-  return toJson(arr)
+  return "[" .. table.concat(parts, ",") .. "]"
 end
 
--- easing ----------------------------------------------------------
+-- Easing helpers
 local function easeInOutCubic(t)
   return t < 0.5 and 4 * t * t * t or 1 - ((-2 * t + 2) ^ 3) * 0.5
 end
@@ -364,7 +691,7 @@ local function easeOutBack(t, amount)
   return 1 + c3 * u * u * u + c1 * u * u
 end
 
--- spawn wobble shared by words and icon: returns scaleX, scaleY, hopY
+-- Spawn wobble helper
 local A = CFG.appear
 local settle = max(A.settle, 0.05)
 local function pop(ct, energy)
@@ -378,7 +705,7 @@ local function pop(ct, energy)
   return max(0.08, csx), max(0.08, csy), A.bounce * decay * sin(A.wobble2 * ct)
 end
 
--- sound -----------------------------------------------------------
+-- Sound
 local function validPos(pos)
   if pos == nil then return false end
   local ok, x, y, z = pcall(function() return pos.x, pos.y, pos.z end)
@@ -405,61 +732,163 @@ end
 ------------------------------------------------------------------
 -- TASK BUILDERS
 ------------------------------------------------------------------
-local function newText(b, name)
+local function newText(b, name, lite)
   local T = CFG.text
   local tk = b.part:newText(name)
   tk:setShadow(T.shadow):setBackground(false):setAlignment("CENTER")
-  if T.outline then tk:setOutline(true):setOutlineColor(hexVec(T.outlineColor)) end
+  -- Skip outline for merged/long billboards (expensive to render)
+  if T.outline and not lite then tk:setOutline(true):setOutlineColor(hexVec(T.outlineColor)) end
   if CFG.fullBright then tk:setLight(15, 15) end
   return tk
 end
 
-local function newSprite(b, name, ic, x, y, z)
+local function newLayer(b, name, tex, ic, x, y, z, col, renderType)
   local sp = b.part:newSprite(name)
-  sp:setTexture(ic.tex, ic.tw, ic.th):setSize(ic.w, ic.h):setPos(x, y, z)
-    :setColor(vec(1, 1, 1, 1))
-  if not pcall(function() sp:setRenderType(CFG.image.renderType or "EMISSIVE") end) then
-    pcall(function() sp:setRenderType("TRANSLUCENT") end)
+  sp:setTexture(tex, ic.tw, ic.th):setSize(ic.sw, ic.sh):setPos(x, y, z):setColor(col)
+  local list = type(renderType) == "table" and renderType or { renderType or "EMISSIVE" }
+  local okAny = false
+  for _, rt in ipairs(list) do
+    if pcall(function() sp:setRenderType(rt) end) then okAny = true; break end
   end
+  if not okAny then pcall(function() sp:setRenderType("TRANSLUCENT") end) end
   sp:setLight(15, 15) -- always full light for the icon, regardless of fullBright
   sp:setVisible(false)
   return sp
 end
 
+-- An icon group is a single sprite (outline/shadow baked into texture).
+
+local function newIconGroup(b, name, ic, left, top, z)
+  local col = vec(1, 1, 1, 1)
+  local sp = newLayer(b, name, ic.tex, ic, X(left - ic.pl), top + ic.pt, z, col, CFG.image.renderType)
+  return { layers = { { sp = sp, col = col } }, ic = ic }
+end
+
+local TI = CFG.textIdle
+local random = math.random
+local function smooth(t) return t * t * (3 - 2 * t) end
+
+-- Smooth random floating motion
+local function seedIdle(t)
+  t.p1, t.p2, t.p3, t.p4, t.p5 =
+    random() * TAU, random() * TAU, random() * TAU, random() * TAU, random() * TAU
+  t.f1, t.f2, t.f3 = 0.75 + 0.5 * random(), 0.75 + 0.5 * random(), 0.75 + 0.5 * random()
+end
+
+local function idleOffset(t, now, k)
+  local sp = TI.speed
+  local a, c = now * sp * t.f1, now * sp * t.f2
+  local dx  = TI.x * (0.65 * sin(a + t.p1) + 0.35 * sin(a * 1.7 + t.p2))
+  local dy  = TI.y * (0.65 * sin(c + t.p3) + 0.35 * sin(c * 1.3 + t.p4))
+  local rot = TI.rot * sin(now * sp * 0.8 * t.f3 + t.p5)
+  return dx * k, dy * k, rot * k
+end
+
 local function addWord(b, w, animate)
-  local tk = newText(b, "w" .. w.i)
-  tk:setText(toJson(wordJson(w, false))):setPos(w.x, w.fy, b.textZ):setScale(w.scale, w.scale, 1)
+  local tk = newText(b, "w" .. w.i, b.lite)
+  local js = w.grad and gradWordJson(w) or toJson(wordJson(w, false))
+  w.gt = lastTime
+  tk:setText(js):setPos(w.x, w.fy, b.textZ):setScale(w.scale, w.scale, 1)
   w.task, w.born = tk, b.age
   if animate then
     local csx, csy, oy = pop(0, w.energy)
+    oy = oy - A.rise
     local sy = csy * w.scale
     tk:setPos(w.x, w.y - CFG.lineHeight * 0.5 * (1 - sy) + oy, b.textZ):setScale(csx * w.scale, sy, 1)
+    if A.fadeIn > 0 then tk:setOpacity(0) end
+  else
+    w.opaque = true
   end
 end
 
-local function animateWord(b, w)
-  local csx, csy, oy = pop(b.age - w.born, w.energy)
+-- Animate a word during spawn
+local function animateWord(b, w, now)
+  local ct = b.age - w.born
+  local csx, csy, oy = pop(ct, w.energy)
+  if A.rise ~= 0 then oy = oy - A.rise * exp(-A.riseSpeed * ct) end
   local sy = csy * w.scale
-  w.task:setPos(w.x, w.y - CFG.lineHeight * 0.5 * (1 - sy) + oy, b.textZ)
+  local dx, rot = 0, nil
+  local ik = (TI.enabled and not b.idleDone) and (b.idleK * b.mk * min(1, ct / settle)) or 0
+  if ik > 0.001 then
+    local ox, oy2
+    ox, oy2, rot = idleOffset(w, now, ik)
+    dx, oy = ox, oy + oy2
+  end
+  w.task:setPos(w.x + dx, w.y - CFG.lineHeight * 0.5 * (1 - sy) + oy, b.textZ)
         :setScale(csx * w.scale, sy, 1)
+  if rot then w.task:setRot(0, 0, rot); w.rotSet = true
+  elseif w.rotSet then w.task:setRot(0, 0, 0); w.rotSet = false end
+  if A.fadeIn > 0 and not w.opaque then
+    if ct >= A.fadeIn then w.task:setOpacity(1); w.opaque = true
+    else w.task:setOpacity(ct / A.fadeIn) end
+  end
 end
 
--- Replace every word task with ONE billboard.
-local function mergeBubble(b, flash)
-  if b.merged then return end
-  b.merged = true
+-- Idle animation for a settled word
+local function idleWord(b, w, now, ik)
+  local dx, dy, rot = idleOffset(w, now, ik)
+  w.task:setPos(w.x + dx, w.fy + dy, b.textZ):setRot(0, 0, rot)
+  w.rotSet = true
+end
+
+-- Reset bubble content to resting position
+local function restBubble(b)
+  if b.merged then
+    if b.textTask then b.textTask:setPos(b.textX, b.textY, b.textZm):setRot(0, 0, 0) end
+  else
+    for k = 1, b.settled do
+      local w = b.words[k]
+      if w.task then w.task:setPos(w.x, w.fy, b.textZ):setRot(0, 0, 0); w.rotSet = false end
+    end
+  end
+end
+
+local function removeWordTasks(b)
   for _, w in ipairs(b.words) do
     if w.task then b.part:removeTask("w" .. w.i); w.task = nil end
   end
-  local tk = newText(b, "text")
-  tk:setPos(b.textX, b.textY, b.textZ):setScale(1, 1, 1)
-  if flash and CFG.merge.flashTime > 0 then
-    tk:setText(mergedJson(b, true))
-    b.flashStart = b.age
+end
+
+-- Instantly merge into a single billboard
+local function mergeInstant(b)
+  if b.merged then return end
+  if b.textTask then
+    b.textTask:setOpacity(1)
   else
-    tk:setText(mergedJson(b, false))
+    local tk = newText(b, "text", b.lite)
+    tk:setText(mergedJson(b, false)):setPos(b.textX, b.textY, b.textZm):setScale(1, 1, 1)
+    b.textTask = tk
   end
+  removeWordTasks(b)
+  b.merged, b.merging, b.mk, b.mk2, b.mergeU = true, false, 0, 0, 0
+end
+
+-- Begin merge: create hidden billboard over words
+local function beginMerge(b)
+  local tk = newText(b, "text", b.lite)
+  tk:setText(mergedJson(b, false)):setPos(b.textX, b.textY, b.textZm):setScale(1, 1, 1):setOpacity(0)
   b.textTask = tk
+  b.merging, b.mergeStart, b.mergeU = true, b.age, 0
+end
+
+-- Step merge: cross-fade words into billboard
+
+local function stepMerge(b)
+  local u = clamp01((b.age - b.mergeStart) / max(CFG.merge.time, 0.05))
+  b.mergeU = u
+  b.mk = 1 - smooth(clamp01(u / 0.6))
+  b.textTask:setOpacity(smooth(clamp01((u - 0.2) / 0.8)))
+  if u >= 1 then
+    removeWordTasks(b)
+    b.textTask:setOpacity(1)
+    b.merged, b.merging, b.mk, b.mk2, b.mergeU = true, false, 0, 0, 0
+    -- Brief flash on merge completion
+
+    if (CFG.merge.flashTime or 0) > 0 then
+      b.flashStart = b.age
+      b.textTask:setText(mergedJson(b, true))
+    end
+  end
 end
 
 ------------------------------------------------------------------
@@ -471,11 +900,12 @@ local function spawn(text, opts)
   local lim = CFG.tierLimits[TIER] or EMPTY
   local bubbleCap = min(lim.bubbles or CFG.maxBubbles, CFG.maxBubbles)
   local charCap = min(lim.chars or CFG.maxChars, CFG.maxChars, budgetCharCap(bubbleCap))
-  if hot() then charCap = floor(charCap * 0.6) end
+  local hotNow = hot()
+  if hotNow then charCap = floor(charCap * 0.6) end
   charCap = max(charCap, 1)
   local wordCap = min(lim.words or CFG.maxWords, CFG.maxWords, max(1, floor(charCap / 3)))
 
-  -- split into words, respecting the caps -------------------------
+  -- Split text into words
   local words, total = {}, 0
   for raw in text:gmatch("%S+") do
     if #words >= wordCap then break end
@@ -494,13 +924,16 @@ local function spawn(text, opts)
   local b = {
     id = idCounter, age = 0, stackY = 0, vis = false,
     fading = false, fadeStart = 0, fadeOpacity = 1,
-    words = words, shown = 0, settled = 0, merged = false,
-    pauses = {}, pauseIdx = 1, useSpeak = false, total = total,
+    words = words, shown = 0, settled = 0, merged = false, sg = 0,
+    pauses = {}, pauseIdx = 1, useSpeak = false, total = total, gcur = 1,
+    idleK = 1, mk = 1, mk2 = 0, mergeU = 0, lite = false,
   }
-  b.part = root:newPart("b" .. b.id)
-  b.part:setVisible(false) -- the update loop positions it first, then shows it
+  -- base = billboard transform, part = content (idle sway)
+  b.base = root:newPart("b" .. b.id)
+  b.base:setVisible(false) -- the update loop positions it first, then shows it
+  b.part = b.base:newPart("c")
 
-  -- layout --------------------------------------------------------
+  -- Layout
   local LH = CFG.lineHeight
   local spaceW = client.getTextWidth(" ")
   local lines, line = {}, { w = 0, n = 0, words = {} }
@@ -523,8 +956,14 @@ local function spawn(text, opts)
   for _, l in ipairs(lines) do textW = max(textW, l.w) end
   local textH = #lines * LH
 
-  -- per-word style / colour ---------------------------------------
+  -- Per-word style/color
   local T, n = CFG.text, #words
+  local letters = 0
+  for _, w in ipairs(words) do w.g0 = letters; letters = letters + w.len end
+  for _, w in ipairs(words) do w.N = letters end
+  b.letters = letters
+  for _, w in ipairs(words) do seedIdle(w) end
+  seedIdle(b)
   for i, w in ipairs(words) do
     local key = (w.raw:lower():gsub("%p", ""))
     local fx = CFG.words[key] or EMPTY
@@ -536,16 +975,20 @@ local function spawn(text, opts)
       font = fx.font or opts.font or T.font,
     }
     local c = fx.color or opts.color
+    w.grad = false
     if not c then
-      if CFG.gradient.enabled then c = gradientHex(n > 1 and (i - 1) / (n - 1) or 0)
+      if CFG.gradient.enabled then
+        w.grad = not fx.rainbow  -- per-letter gradient (animated by the wave)
+        c = gradientHex(n > 1 and (i - 1) / (n - 1) or 0) -- flat fallback
       else c = "#" .. vectors.rgbToHex(baseColor) end
     end
     w.color, w.rainbow = c, fx.rainbow
     w.scale = fx.scale or 1
-    w.energy = 1 + 0.5 * ((fx.shake or 0) + (fx.wave or 0))
+    local lastCh = w.raw:match(CHAR .. "$") or ""
+    w.energy = 1 + 0.5 * ((fx.shake or 0) + (fx.wave or 0)) + (A.punct and A.punct[lastCh] or 0)
   end
 
-  -- timeline (one entry per WORD, punctuation pauses) -------------
+  -- Typing timeline
   local t, TY = 0, CFG.typing
   for _, w in ipairs(words) do
     w.t = t
@@ -558,10 +1001,19 @@ local function spawn(text, opts)
   b.long = n > (lim.merge or 6)
   if b.long then
     b.mergeAt = t + settle + 0.05
-    b.life = max(b.life, b.mergeAt + 0.6)
+    b.life = max(b.life, b.mergeAt + CFG.merge.time + 0.5)
   end
 
-  -- icon ----------------------------------------------------------
+  -- Use lite mode for long/heavy messages to stay within instruction budgets.
+
+  local liteAt = (CFG.perf.liteWords and CFG.perf.liteWords[TIER]) or (lim.merge or 6)
+  local liteChars = max(1, floor((lim.chars or CFG.maxChars) * (CFG.perf.liteCharFrac or 0.8)))
+  b.lite = hotNow or b.long or n > liteAt or total >= liteChars
+  if b.lite then
+    for _, w in ipairs(words) do w.grad = false end
+  end
+
+  -- Icon
   local I = CFG.image
   local useImage = opts.image
   if useImage == nil then
@@ -571,7 +1023,9 @@ local function spawn(text, opts)
   local icon, speakIcon
   if useImage ~= false then
     local imgName = type(useImage) == "string" and useImage or (iconOverride or I.texture)
-    icon = resolveIcon(imgName, opts.imageSize or I.size, opts.imageWidth or I.width, opts.imageHeight or I.height)
+    if imgName ~= false then
+      icon = resolveIcon(imgName, opts.imageSize or I.size, opts.imageWidth or I.width, opts.imageHeight or I.height)
+    end
   end
   if icon then
     local sn = opts.imageSpeaking
@@ -608,46 +1062,61 @@ local function spawn(text, opts)
     textCX, textTop = 0, H - py
   end
   b.W, b.H = W, H
+  b.part:setPivot(0, H * 0.5, 0)   -- sway rotates around the bubble centre
 
-  -- text is CENTER aligned, so its anchor is the CENTER of the text block
-  -- (the old code used the left edge here, which pushed the text sideways)
+  -- Text anchor is the center of the text block (CENTER alignment).
+
   local gap = CFG.layerGap
   b.textX, b.textY, b.textZ = X(textCX), textTop, -gap * 2
+  b.textZm = b.textZ - gap * 0.25 -- merged billboard sits just in front of the words
   for _, w in ipairs(words) do
     w.x = X(textCX - lines[w.line].w / 2 + w.off + w.w / 2)
     w.y = textTop - (w.line - 1) * LH
     w.fy = w.y - LH * 0.5 * (1 - w.scale)
   end
 
-  -- background / icon tasks ----------------------------------------
+  -- Background and icon
   if CFG.background.enabled then
     local bg = b.part:newSprite("bg")
     bg:setTexture(pixel, 1, 1):setSize(W, H):setColor(CFG.background.color)
-      :setRenderType("TRANSLUCENT"):setPos(X(-W / 2), H, gap)
+      :setRenderType("TRANSLUCENT"):setPos(X(-W / 2), H, gap + 1)
     if CFG.fullBright then bg:setLight(15, 15) end
     b.bg, b.bgColor = bg, CFG.background.color
   end
 
   if icon then
-    -- TWO sprites (idle + speaking) that are just toggled. Swapping the
-    -- texture of one sprite is what produced the "missing texture" icon.
+    -- Use two sprites (idle/speaking) and toggle visibility.
+
     local ia = {
       left = imgLeft, top = imgTop, w = iw, h = ih, z = -gap,
-      idle = newSprite(b, "img", icon, X(imgLeft), imgTop, -gap),
-      revealed = false, done = not I.animate, csx = 1, csy = 1, born = 0,
+      idle = newIconGroup(b, "img", icon, imgLeft, imgTop, -gap),
+      revealed = false, live = false, born = 0,
+      csx = 1, csy = 1, oy = 0,      -- current applied scale / hop
+      zz = 0, zv = 0, talkG = 0,     -- word-zoom spring + talk gain
     }
     if speakIcon then
-      ia.speak = newSprite(b, "imgSpeak", speakIcon, X(imgLeft), imgTop, -gap)
+      ia.speak = newIconGroup(b, "imgSpeak", speakIcon, imgLeft, imgTop, -gap)
     end
     ia.active = ia.idle
     b.icon = ia
   end
 
-  -- bubble limit ----------------------------------------------------
+  -- Bubble limit
   table.insert(bubbles, 1, b)
+  -- Keep long/lite messages from stacking with others.
+
+  if CFG.perf.longSolo ~= false then
+    for i = #bubbles, 2, -1 do
+      local o = bubbles[i]
+      if b.lite or o.lite then
+        o.base:remove()
+        table.remove(bubbles, i)
+      end
+    end
+  end
   if TIER == 1 then
     for i = #bubbles, bubbleCap + 1, -1 do
-      bubbles[i].part:remove(); table.remove(bubbles, i)
+      bubbles[i].base:remove(); table.remove(bubbles, i)
     end
   else
     for i = bubbleCap + 1, #bubbles do
@@ -659,7 +1128,7 @@ local function spawn(text, opts)
 end
 
 ------------------------------------------------------------------
--- PUBLIC API
+-- Public API
 ------------------------------------------------------------------
 function pings.chatBubbleSay(text) spawn(text) end
 
@@ -673,7 +1142,7 @@ function ChatBubble.say(text, opts)
 end
 
 function ChatBubble.clear()
-  for i = #bubbles, 1, -1 do bubbles[i].part:remove(); bubbles[i] = nil end
+  for i = #bubbles, 1, -1 do bubbles[i].base:remove(); bubbles[i] = nil end
 end
 
 function ChatBubble.setIcon(name)
@@ -688,6 +1157,22 @@ function ChatBubble.setSpeakIcon(name)
   else speakOverride = "" end
 end
 
+-- affect NEW bubbles. color = "#rrggbb"
+function ChatBubble.setIconOutline(enabled, color, thickness)
+  local O = CFG.image.outline
+  O.enabled = enabled and true or false
+  if color then O.color = color end
+  if thickness then O.thickness = thickness end
+end
+
+function ChatBubble.setIconShadow(enabled, color, offX, offY, opacity)
+  local S = CFG.image.shadow
+  S.enabled = enabled and true or false
+  if color then S.color = color end
+  if offX or offY then S.offset = { offX or S.offset[1], offY or S.offset[2] } end
+  if opacity then S.opacity = opacity end
+end
+
 function ChatBubble.setSilent(state)
   ChatBubble.silentMode = state and true or false
   if CFG.silent.notify and IS_HOST then
@@ -699,7 +1184,7 @@ function ChatBubble.setSilent(state)
 end
 
 ------------------------------------------------------------------
--- CHAT HOOK
+-- Chat hook
 ------------------------------------------------------------------
 local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 
@@ -730,18 +1215,133 @@ if CFG.silent.toggleKey ~= "" then
 end
 
 ------------------------------------------------------------------
--- UPDATE LOOP (events.RENDER only)
+-- Update loop
 ------------------------------------------------------------------
 local lastFrameMS = -1
 local F = CFG.fade
+local SW = CFG.idle.sway or { enabled = false }
 
-local function applyIcon(ia, sp, csx, csy, oy)
-  sp:setPos(X(ia.left + ia.w * (1 - csx) * 0.5), ia.top - ia.h * (1 - csy) * 0.5 + oy, ia.z)
-    :setSize(ia.w * csx, ia.h * csy)
+-- Position/scale icon sprite around its visual center
+local function applyIcon(ia, g, csx, csy, oy)
+  ia.csx, ia.csy, ia.oy = csx, csy, oy
+  local ic = g.ic
+  local hx, hy = ia.w * (1 - csx) * 0.5, ia.h * (1 - csy) * 0.5
+  g.layers[1].sp:setPos(X(ia.left + hx - ic.pl * csx), ia.top - hy + ic.pt * csy + oy, ia.z)
+                 :setSize(ic.sw * csx, ic.sh * csy)
+end
+
+local function groupVisible(g, v)
+  local L = g.layers
+  for i = 1, #L do L[i].sp:setVisible(v) end
+end
+
+local function groupOpacity(g, op)
+  local L = g.layers
+  for i = 1, #L do
+    local c = L[i].col
+    L[i].sp:setColor(vec(c.x, c.y, c.z, (c.w or 1) * op))
+  end
+end
+
+-- Switch fading icons to TRANSLUCENT so opacity works
+local function groupRenderType(g, rt)
+  local L = g.layers
+  for i = 1, #L do pcall(function() L[i].sp:setRenderType(rt) end) end
+end
+
+-- Icon animation: entrance pop, word bounce spring, and speaking breath.
+
+local function iconStep(b, ia, now, dt)
+  local I = CFG.image
+  local WZ, TK = I.wordZoom, I.talk
+  local ct = b.age - ia.born
+  local csx, csy, oy = 1, 1, 0
+  local entering = ct < settle
+  if entering then csx, csy, oy = pop(ct, 1) end
+
+  local zz = 0
+  if WZ.enabled then
+    local v, z = ia.zv, ia.zz
+    local n = max(1, min(6, ceil(dt / 0.016)))
+    local h = dt / n
+    for _ = 1, n do
+      v = v + (-WZ.stiffness * z - WZ.damping * v) * h
+      z = z + v * h
+    end
+    z = max(-0.6, min(1.2, z))
+    ia.zv, ia.zz, zz = v, z, z
+    csx = csx * (1 + zz * (1 - WZ.jelly))
+    csy = csy * (1 + zz * (1 + WZ.jelly))
+    oy = oy + zz * WZ.hop
+  end
+
+  if TK.enabled then
+    local tg = ia.talkG + ((b.useSpeak and 1 or 0) - ia.talkG) * (1 - exp(-10 * dt))
+    ia.talkG = tg
+    if tg > 0.003 then
+      local br = TK.amount * tg * sin(now * TK.speed)
+      csx, csy = csx * (1 + br), csy * (1 + br)
+    end
+  end
+
+  local talking = TK.enabled and b.useSpeak
+  if not entering and not talking and abs(zz) < 0.002 and abs(ia.zv) < 0.03 and ia.talkG < 0.003 then
+    ia.live, ia.zz, ia.zv, ia.talkG = false, 0, 0, 0
+    applyIcon(ia, ia.active, 1, 1, 0)
+    return
+  end
+  applyIcon(ia, ia.active, csx, csy, oy)
+end
+
+-- Gradient wave update (runs in TICK).
+
+local function tickBusy()
+  return tickOver(WV.budgetUse or 0.4)
+end
+
+local function updateGradient(b, now, budget)
+  if b.lite or b.flashStart then return 0 end
+  if b.merged then
+    if not b.textTask or now - (b.gt or 0) < GINT * 2 then return 0 end
+    local changed = false
+    for _, w in ipairs(b.words) do
+      if w.grad then
+        prepWord(w)
+        if wordIdx(w) ~= w.cidx then changed = true; break end
+      end
+    end
+    if not changed then return 0 end
+    -- only pay for the instruction query once something actually changed
+    if tickBusy() then return 0 end
+    b.gt = now
+    b.textTask:setText(mergedJson(b, false))
+    return #b.words
+  end
+  local ws, shown = b.words, b.shown
+  if shown == 0 then return 0 end
+  local used, tried = 0, 0
+  while used < budget and tried < shown do
+    tried = tried + 1
+    local k = b.gcur
+    if k > shown then k = 1 end
+    b.gcur = k + 1
+    local w = ws[k]
+    if w.grad and w.task then
+      prepWord(w)
+      local idx = wordIdx(w)
+      if idx ~= w.cidx and now - w.gt >= GINT then
+        if tickBusy() then break end
+        w.gt, w.cidx = now, idx
+        w.task:setText(wordPiece(w, idx))
+        used = used + 1
+      end
+    end
+  end
+  return used
 end
 
 local function setVis(b, v)
-  if b.vis ~= v then b.vis = v; b.part:setVisible(v) end
+  if b.vis ~= v then b.vis = v; b.base:setVisible(v) end
 end
 
 local function update(delta)
@@ -752,9 +1352,11 @@ local function update(delta)
   lastFrameMS = ms
   local now = ms / 1000
   local dt = min(now - lastTime, 0.1); lastTime = now
+  gStep = floor(((now * WV.speed) % 1) * PSTEPS)
 
   if not player:isLoaded() then return end
   local pp = player:getPos(delta)
+  local isHot = hot()  -- one instruction query per frame, not per bubble
 
   if CFG.follow.enabled then
     local ok, p = pcall(function() return CFG.follow.part():partToWorldMatrix():apply(0, 0, 0) end)
@@ -778,7 +1380,7 @@ local function update(delta)
 
     if not b.fading and b.age > b.life then
       b.fading, b.fadeStart = true, b.age
-      mergeBubble(b, false) -- one cheap task for the fade-out
+      if b.merging or isHot then mergeInstant(b) end -- otherwise the words fade one by one
     end
 
     local sx, sy = 1, 1
@@ -796,7 +1398,7 @@ local function update(delta)
     end
 
     if removed then
-      b.part:remove(); table.remove(bubbles, i)
+      b.base:remove(); table.remove(bubbles, i)
     else
       b.stackY = b.stackY + (stack - b.stackY) * (1 - exp(-10 * dt))
       local bx, by, bz = ax, ay + b.stackY, az
@@ -806,12 +1408,13 @@ local function update(delta)
       stack = stack + b.H * S / 16 * sy + CFG.stackGap
 
       if hide or quiet then
+        b.wantWave = false
         setVis(b, false)
       else
         setVis(b, true)
-        local animate = not hot()
+        local animate = not isHot
 
-        -- placement: face camera + whole-bubble idle bob (ONE setPos) ----
+        -- Placement: face camera + idle bob
         local yaw, pitch = 0, 0
         if CFG.lookAtCamera then
           yaw = math.deg(math.atan2(dx, dz))
@@ -820,94 +1423,166 @@ local function update(delta)
           end
         end
         local bob = animate and sin(now * CFG.idle.speed + b.id) * CFG.idle.amplitude * S or 0
-        b.part:setPos(bx * 16, by * 16 + bob, bz * 16)
+        local ik = 1
+        local IN = CFG.intro
+        if IN.enabled and b.age < IN.time then
+          ik = IN.from + (1 - IN.from) * easeOutBack(b.age / IN.time, IN.overshoot)
+        end
+        if b.merging then ik = ik * (1 + CFG.merge.punch * sin(pi * b.mergeU)) end
+        b.base:setPos(bx * 16, by * 16 + bob, bz * 16)
               :setRot(pitch, CFG.faceOffset + yaw, 0)
-              :setScale(sx * S, sy * S, S)
+              :setScale(sx * S * ik, sy * S * ik, S * ik)
 
-        -- words spawn one by one --------------------------------------
+        -- Idle sway
+
+        if SW.enabled and animate then
+          local target = b.fading and 0 or ((b.age < b.typeEnd) and SW.typingGain or 1)
+          b.sg = b.sg + (target - b.sg) * (1 - exp(-3 * dt))
+          local g = b.sg
+          if g > 0.003 then
+            local ph = now * SW.speed + b.id * 1.7
+            b.part:setPos(sin(ph) * SW.x * g, 0, 0)
+                  :setRot(0, sin(ph * 0.5 + 1.3) * SW.yaw * g, sin(ph - 0.9) * SW.roll * g)
+            b.swayLive = true
+          elseif b.swayLive then
+            b.part:setPos(0, 0, 0):setRot(0, 0, 0)
+            b.swayLive = false
+          end
+        end
+
+        -- Text idle motion
+        local idleOn = TI.enabled and not b.lite
+        if idleOn then
+          local target = (i == 1 and not b.fading) and 1 or 0
+          b.idleK = b.idleK + (target - b.idleK) * (1 - exp(-3 * dt))
+          if target == 0 and b.idleK < 0.01 then
+            if not b.idleDone then b.idleDone = true; restBubble(b) end
+          else
+            b.idleDone = false
+          end
+          idleOn = not b.idleDone
+        end
+
+        -- Word reveal
         if not b.merged then
           local ws, made = b.words, 0
           while b.shown < #ws and made < 2 and b.age >= ws[b.shown + 1].t do
             b.shown = b.shown + 1; made = made + 1
             local w = ws[b.shown]
             addWord(b, w, animate)
+            b.kickPending = (b.kickPending or 0) + 1
             if b.shown % max(CFG.sound.everyN, 1) == 0 then playVoice(bx, by, bz) end
           end
-          -- finish words whose wobble is over (static from now on)
+          -- Mark settled words
           while b.settled < b.shown and b.age - ws[b.settled + 1].born >= settle do
             b.settled = b.settled + 1
             local w = ws[b.settled]
             w.task:setPos(w.x, w.fy, b.textZ):setScale(w.scale, w.scale, 1)
+            if A.fadeIn > 0 and not w.opaque then w.task:setOpacity(1); w.opaque = true end
           end
           if animate then
-            for k = b.settled + 1, b.shown do animateWord(b, ws[k]) end
+            for k = b.settled + 1, b.shown do animateWord(b, ws[k], now) end
+            if idleOn then
+              local ik = b.idleK * b.mk
+              if ik > 0.001 then
+                for k = 1, b.settled do idleWord(b, ws[k], now, ik) end
+              end
+            end
           end
-          -- long message: flash + collapse into ONE billboard
-          if b.long and b.shown == #ws and b.settled == #ws and b.age >= b.mergeAt then
-            mergeBubble(b, true)
+          -- Long message: cross-fade into a single billboard
+          if b.long then
+            if not b.merging and b.shown == #ws and b.settled == #ws and b.age >= b.mergeAt then
+              beginMerge(b)
+            end
+            if b.merging then stepMerge(b) end
           end
         elseif b.flashStart then
-          -- flash: white + a little punch, then the real colours (one setText)
+          -- Merge flash: brief highlight, then restore colors
           local ft = b.age - b.flashStart
-          if ft < CFG.merge.flashTime then
+          local fl = CFG.merge.flashTime or 0
+          if ft < fl then
             if animate then
-              local s = 1 + CFG.merge.punch * (1 - ft / CFG.merge.flashTime)
-              b.textTask:setPos(b.textX, b.textY - (b.H > 0 and CFG.lineHeight * #b.lines * 0.5 * (1 - s) or 0), b.textZ)
-                        :setScale(s, s, 1)
+              local s = 1 + (CFG.merge.flashPunch or 0) * (1 - ft / fl)
+              local lift = b.H > 0 and CFG.lineHeight * #b.lines * 0.5 * (1 - s) or 0
+              b.textTask:setPos(b.textX, b.textY - lift, b.textZm):setScale(s, s, 1)
             end
           else
             b.flashStart = nil
             b.textTask:setText(mergedJson(b, false))
-                      :setPos(b.textX, b.textY, b.textZ):setScale(1, 1, 1)
+                      :setPos(b.textX, b.textY, b.textZm):setScale(1, 1, 1)
+          end
+        elseif idleOn and animate and b.textTask then
+          -- Float merged billboard as one block
+          b.mk2 = b.mk2 + (1 - b.mk2) * (1 - exp(-3 * dt))
+          local ik = b.idleK * b.mk2 * TI.blockScale
+          if ik > 0.001 then
+            local dx, dy, rot = idleOffset(b, now, ik)
+            b.textTask:setPos(b.textX + dx, b.textY + dy, b.textZm):setRot(0, 0, rot)
           end
         end
 
-        -- icon ---------------------------------------------------------
+        -- Gradient wave (throttled)
+        b.wantWave = animate and not b.lite and dist2 <= GMAXD2
+                     and (i == 1 or not WV.latestOnly)  -- read by the TICK worker
+
+        -- Icon
         local ia = b.icon
         if ia then
           if not ia.revealed and b.age >= (I.delay or 0) then
             ia.revealed, ia.born = true, b.age
-            ia.active:setVisible(true)
+            ia.live = I.animate and true or false
+            groupVisible(ia.active, true)
           end
           if ia.revealed then
-            if ia.speak then
-              local pz = b.pauses
-              while pz[b.pauseIdx] and b.age >= pz[b.pauseIdx][2] do b.pauseIdx = b.pauseIdx + 1 end
-              local speaking = b.age < b.typeEnd
-                and not (pz[b.pauseIdx] and b.age >= pz[b.pauseIdx][1])
-              if speaking ~= b.useSpeak then
-                b.useSpeak = speaking
-                local nxt = speaking and ia.speak or ia.idle
-                if nxt ~= ia.active then
-                  ia.active:setVisible(false)
-                  ia.active = nxt
-                  applyIcon(ia, nxt, ia.csx, ia.csy, 0)
-                  nxt:setVisible(true)
-                end
+            -- speaking state follows the typing timeline (pauses included)
+            local pz = b.pauses
+            while pz[b.pauseIdx] and b.age >= pz[b.pauseIdx][2] do b.pauseIdx = b.pauseIdx + 1 end
+            local speaking = b.age < b.typeEnd
+              and not (pz[b.pauseIdx] and b.age >= pz[b.pauseIdx][1])
+            if speaking ~= b.useSpeak then
+              b.useSpeak = speaking
+              if I.animate then ia.live = true end
+              local nxt = (speaking and ia.speak) or ia.idle
+              if nxt ~= ia.active then
+                groupVisible(ia.active, false)
+                ia.active = nxt
+                applyIcon(ia, nxt, ia.csx, ia.csy, ia.oy)
+                groupVisible(nxt, true)
               end
             end
-            if not ia.done and animate then
-              local ct = b.age - ia.born
-              if ct < settle then
-                local csx, csy, oy = pop(ct, 1)
-                ia.csx, ia.csy = csx, csy
-                applyIcon(ia, ia.active, csx, csy, oy)
-              else
-                ia.done, ia.csx, ia.csy = true, 1, 1
-                applyIcon(ia, ia.active, 1, 1, 0)
+            -- Trigger icon bounce per spawned word
+            if b.kickPending then
+              local WZ = I.wordZoom
+              if not b.lite and WZ.enabled and I.animate and animate then
+                ia.zv = ia.zv + WZ.kick * min(b.kickPending, 2)
+                ia.live = true
               end
+              b.kickPending = nil
             end
+            if animate and ia.live then iconStep(b, ia, now, dt) end
           end
         end
 
-        -- fade-out opacity ----------------------------------------------
+        -- Fade-out opacity
         if b.fading and F.opacity then
           if b.textTask then b.textTask:setOpacity(b.fadeOpacity) end
+          if not b.merged then
+            for k = 1, b.shown do
+              local w = b.words[k]
+              if w.task then w.task:setOpacity(b.fadeOpacity) end
+            end
+          end
           if b.bg then
             local c = b.bgColor
             b.bg:setColor(vec(c.x, c.y, c.z, (c.w or 1) * b.fadeOpacity))
           end
-          if ia and ia.revealed then ia.active:setColor(vec(1, 1, 1, b.fadeOpacity)) end
+          if ia and ia.revealed then
+            if not ia.fadeRT then
+              ia.fadeRT = true
+              groupRenderType(ia.active, "TRANSLUCENT")
+            end
+            groupOpacity(ia.active, b.fadeOpacity)
+          end
         end
       end
 
@@ -917,3 +1592,18 @@ local function update(delta)
 end
 
 events.RENDER:register(update)
+
+-- Gradient wave worker
+events.TICK:register(function()
+  if #bubbles == 0 or not (CFG.gradient.enabled and WV.enabled) then return end
+  local now = client.getSystemTime() / 1000
+  gStep = floor(((now * WV.speed) % 1) * PSTEPS)
+  local budget = GBUDGET
+  for i = 1, #bubbles do
+    local b = bubbles[i]
+    if budget <= 0 then break end
+    if b.wantWave and not b.fading then
+      budget = budget - updateGradient(b, now, budget)
+    end
+  end
+end)
